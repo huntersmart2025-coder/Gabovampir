@@ -1,0 +1,331 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Eco
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.local.PlotEntity
+import com.example.ui.components.AgroEmptyStateCard
+import com.example.ui.components.PlotFormDialog
+import com.example.ui.components.SectionBannerCard
+import com.example.ui.components.StatusPill
+import com.example.ui.components.formatDecimal
+
+private val cropStages = listOf("Todos", "Siembra", "Crecimiento", "Floración", "Cosecha", "Descanso")
+
+@Composable
+fun CropsScreen(
+    plots: List<PlotEntity>,
+    selectedStage: String,
+    onStageSelected: (String) -> Unit,
+    onSavePlot: (PlotEntity) -> Unit,
+    onDeletePlot: (PlotEntity) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var editingPlot by remember { mutableStateOf<PlotEntity?>(null) }
+    var showFormDialog by remember { mutableStateOf(false) }
+
+    val filteredPlots = remember(plots, selectedStage) {
+        if (selectedStage == "Todos") plots else plots.filter { it.etapa == selectedStage }
+    }
+    val totalHa = remember(plots) { plots.sumOf { it.hectareas } }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            item {
+                SectionBannerCard(
+                    imageRes = R.drawable.img_crops_banner,
+                    contentDescription = stringResource(R.string.cd_crops_banner),
+                    title = "Parcelas y Cultivos",
+                    subtitle = "${plots.size} lotes activos · ${formatDecimal(totalHa)} hectáreas totales",
+                    badgeText = "Agrícola",
+                    modifier = Modifier.widthIn(max = 760.dp)
+                )
+            }
+
+            item {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 760.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(cropStages) { stage ->
+                        FilterChip(
+                            selected = selectedStage == stage,
+                            onClick = { onStageSelected(stage) },
+                            label = { Text(stage) },
+                            modifier = Modifier.testTag("crop_filter_$stage")
+                        )
+                    }
+                }
+            }
+
+            if (filteredPlots.isEmpty()) {
+                item {
+                    AgroEmptyStateCard(
+                        icon = Icons.Filled.Eco,
+                        title = if (plots.isEmpty()) "Sin parcelas registradas" else "No hay lotes en etapa \"$selectedStage\"",
+                        description = "Registra tus lotes de cultivo con tipo de cultivo, fecha de siembra, superficie en hectáreas y necesidad de riego.",
+                        actionLabel = "Registrar parcela",
+                        actionTestTag = "empty_add_plot_button",
+                        onActionClick = {
+                            editingPlot = null
+                            showFormDialog = true
+                        },
+                        modifier = Modifier.widthIn(max = 760.dp)
+                    )
+                }
+            } else {
+                items(filteredPlots, key = { it.id }) { plot ->
+                    PlotCard(
+                        plot = plot,
+                        onEdit = {
+                            editingPlot = plot
+                            showFormDialog = true
+                        },
+                        onDelete = { onDeletePlot(plot) },
+                        modifier = Modifier.widthIn(max = 760.dp)
+                    )
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(80.dp)) }
+        }
+
+        FloatingActionButton(
+            onClick = {
+                editingPlot = null
+                showFormDialog = true
+            },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(16.dp)
+                .testTag("fab_add_plot"),
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+        ) {
+            Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.cd_add_item))
+        }
+    }
+
+    if (showFormDialog) {
+        PlotFormDialog(
+            initialPlot = editingPlot,
+            onDismiss = { showFormDialog = false },
+            onSave = { plot ->
+                onSavePlot(plot)
+                showFormDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun PlotCard(
+    plot: PlotEntity,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val stageProgress = when (plot.etapa) {
+        "Siembra" -> 0.2f
+        "Crecimiento" -> 0.45f
+        "Floración" -> 0.72f
+        "Cosecha" -> 0.96f
+        else -> 0.1f
+    }
+
+    val needsIrrigation = plot.humedadRiego == "Riego requerido"
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onEdit)
+            .testTag("plot_card_${plot.id}"),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = plot.nombre,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${plot.cultivo} · ${formatDecimal(plot.hectareas)} ha",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Tipo: ${plot.tipoCultivo}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("edit_plot_${plot.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = stringResource(R.string.cd_edit_item),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("delete_plot_${plot.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DeleteOutline,
+                            contentDescription = stringResource(R.string.cd_delete_item),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StatusPill(
+                    text = "Etapa: ${plot.etapa}",
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                StatusPill(
+                    text = plot.humedadRiego,
+                    containerColor = if (needsIrrigation) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    },
+                    contentColor = if (needsIrrigation) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onTertiaryContainer
+                    }
+                )
+            }
+
+            LinearProgressIndicator(
+                progress = { stageProgress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(MaterialTheme.shapes.small),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Filled.CalendarMonth,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Siembra: ${plot.fechaSiembra}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Filled.WaterDrop,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.tertiary
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Meta: ${formatDecimal(plot.rendimientoEstimadoTon)} ton",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            if (plot.notas.isNotBlank()) {
+                Text(
+                    text = plot.notas,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Finca en Orden",
+  "description": "Sistema integral de gestión agropecuaria para el control de cultivos, parcelas, ganado, inventario de insumos y finanzas del campo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

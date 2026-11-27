@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">Finca en Orden</string>
+    <string name="nav_dashboard">Inicio</string>
+    <string name="nav_crops">Cultivos</string>
+    <string name="nav_livestock">Ganado</string>
+    <string name="nav_supplies">Insumos</string>
+    <string name="nav_finance">Finanzas</string>
+    <string name="cd_farm_hero">Ilustración panorámica de finca agropecuaria al amanecer</string>
+    <string name="cd_crops_banner">Ilustración de parcelas agrícolas y cultivos en crecimiento</string>
+    <string name="cd_livestock_banner">Ilustración de ganado pastando en pradera verde</string>
+    <string name="cd_add_item">Agregar registro</string>
+    <string name="cd_delete_item">Eliminar registro</string>
+    <string name="cd_edit_item">Editar registro</string>
+    <string name="cd_alerts_button">Abrir centro de alertas sonoras</string>
+    <string name="cd_fullscreen_toggle">Alternar modo pantalla completa</string>
+    <string name="cd_splash_art">Ilustración de portada de Finca en Orden con finca organizada al amanecer</string>
+    <string name="cd_app_icon">Ícono de Finca en Orden</string>
+    <string name="splash_tagline">Cultivos, ganado, insumos y finanzas en orden</string>
+    <string name="splash_tap_hint">Toca para entrar</string>
+    <!-- IDs de Google AdMob configurados para Finca en Orden (en modo debug se usa automáticamente el banner de prueba para proteger la cuenta). -->
+    <string name="admob_app_id" translatable="false">ca-app-pub-6116464485857945~8651879463</string>
+    <string name="admob_banner_unit_id" translatable="false">ca-app-pub-6116464485857945/7980640676</string>
+    <string name="admob_banner_test_id" translatable="false">ca-app-pub-3940256099942544/6300978111</string>
+</resources>
