@@ -15,6 +15,7 @@ data class PlotEntity(
     val fechaSiembra: String,
     val rendimientoEstimadoTon: Double,
     val notas: String = "",
+    val fotoPath: String = "",
     val actualizadoEn: Long = System.currentTimeMillis()
 )
 
@@ -31,6 +32,7 @@ data class LivestockEntity(
     val produccionDiaria: String = "", // Ej: "18 L leche/día"
     val ultimaRevision: String,
     val notas: String = "",
+    val fotoPath: String = "",
     val actualizadoEn: Long = System.currentTimeMillis()
 )
 
@@ -67,5 +69,39 @@ data class TransactionEntity(
     val monto: Double,
     val fecha: String,
     val notas: String = "",
+    val creadoEn: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "bitacora_eventos")
+data class RecordEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val ownerType: String, // PARCELA o GANADO
+    val ownerId: Int,
+    val titulo: String,
+    val detalle: String = "",
+    val fecha: String,
+    val creadoEn: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "contactos")
+data class FarmContactEntity(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val nombre: String,
+    val rol: String, // Cliente, Proveedor, Trabajador
+    val telefono: String = "",
+    val saldoPendiente: Double = 0.0, // >0 por cobrar / pagar o jornales acumulados
+    val nota: String = "",
+    val actualizadoEn: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "recordatorios")
+data class FarmReminderEntity(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val titulo: String,
+    val categoria: String, // Vacunación, Cosecha, Riego, Revisión, Pago
+    val fechaMs: Long,
+    val fechaTexto: String,
+    val repetirDias: Int = 0, // 0 = una vez, 30, 90, etc.
+    val activo: Boolean = true,
     val creadoEn: Long = System.currentTimeMillis()
 )

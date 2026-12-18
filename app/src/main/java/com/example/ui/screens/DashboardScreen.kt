@@ -21,14 +21,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Agriculture
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -60,12 +62,14 @@ import com.example.R
 import com.example.data.local.FarmTaskEntity
 import com.example.data.local.PlotEntity
 import com.example.ui.AgroDashboardData
+import com.example.ui.components.AgroDatePickerField
 import com.example.ui.components.AgroEmptyStateCard
+import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.KpiMetricCard
 import com.example.ui.components.PlotFormDialog
 import com.example.ui.components.SectionBannerCard
 import com.example.ui.components.StatusPill
-import com.example.ui.components.formatCurrency
+import com.example.ui.components.formatAppCurrency
 import com.example.ui.components.formatDecimal
 import com.example.ui.navigation.AgroRoutes
 
@@ -78,10 +82,13 @@ fun DashboardScreen(
     onDeleteTask: (FarmTaskEntity) -> Unit,
     onSavePlot: (PlotEntity) -> Unit,
     onLoadDemoData: () -> Unit,
+    onOpenContacts: () -> Unit,
+    onOpenReminders: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showAddTaskDialog by remember { mutableStateOf(false) }
     var showAddPlotDialog by remember { mutableStateOf(false) }
+    var taskPendingDelete by remember { mutableStateOf<FarmTaskEntity?>(null) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -140,7 +147,7 @@ fun DashboardScreen(
                 ) {
                     KpiMetricCard(
                         title = "Superficie activa",
-                        value = "${formatDecimal(data.totalHectareas)} ha",
+                        value = "${formatDecimal(data.totalHectareas)} m²",
                         supportingText = "${data.plots.size} parcelas registradas",
                         icon = Icons.Filled.Eco,
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -198,9 +205,9 @@ fun DashboardScreen(
                     )
                     KpiMetricCard(
                         title = "Balance neto",
-                        value = formatCurrency(data.balanceNeto),
-                        supportingText = "Ingresos: ${formatCurrency(data.totalIngresos)}",
-                        icon = Icons.Filled.TrendingUp,
+                        value = formatAppCurrency(data.balanceNeto),
+                        supportingText = "Ingresos: ${formatAppCurrency(data.totalIngresos)}",
+                        icon = Icons.AutoMirrored.Filled.TrendingUp,
                         containerColor = MaterialTheme.colorScheme.surface,
                         contentColor = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier
@@ -213,17 +220,59 @@ fun DashboardScreen(
         }
 
         item {
-            OutlinedButton(
-                onClick = { showAddPlotDialog = true },
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 760.dp)
-                    .height(48.dp)
-                    .testTag("dashboard_add_plot_button")
+                    .widthIn(max = 760.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Filled.Eco, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Registrar nueva parcela y cultivo")
+                OutlinedButton(
+                    onClick = { showAddPlotDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("dashboard_add_plot_button")
+                ) {
+                    Icon(Icons.Filled.Eco, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Registrar nueva parcela y cultivo")
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val activeReminders = data.reminders.count { it.activo }
+                    FilledTonalButton(
+                        onClick = onOpenContacts,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("dashboard_contacts_button")
+                    ) {
+                        Icon(Icons.Filled.Contacts, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (data.contacts.isEmpty()) "Contactos" else "Contactos (${data.contacts.size})",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = onOpenReminders,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("dashboard_reminders_button")
+                    ) {
+                        Icon(Icons.Filled.Alarm, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (activeReminders == 0) "Recordatorios" else "Avisos ($activeReminders)",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
 
@@ -291,7 +340,7 @@ fun DashboardScreen(
                 TaskAgendaCard(
                     task = task,
                     onToggle = { onToggleTask(task) },
-                    onDelete = { onDeleteTask(task) },
+                    onDelete = { taskPendingDelete = task },
                     modifier = Modifier.widthIn(max = 760.dp)
                 )
             }
@@ -319,6 +368,18 @@ fun DashboardScreen(
                 showAddPlotDialog = false
                 onNavigate(AgroRoutes.CROPS)
             }
+        )
+    }
+
+    taskPendingDelete?.let { task ->
+        ConfirmDeleteDialog(
+            title = "¿Eliminar labor?",
+            message = "Se eliminará \"${task.titulo}\" de tu agenda de labores.",
+            onConfirm = {
+                onDeleteTask(task)
+                taskPendingDelete = null
+            },
+            onDismiss = { taskPendingDelete = null }
         )
     }
 }
@@ -460,16 +521,12 @@ private fun AddTaskDialog(
                         .fillMaxWidth()
                         .testTag("task_area_input")
                 )
-                OutlinedTextField(
+                AgroDatePickerField(
                     value = fecha,
-                    onValueChange = { fecha = it },
-                    label = { Text("Fecha / hora programada") },
-                    placeholder = { Text("Ej. 25 nov · 07:00") },
-                    singleLine = true,
-                    colors = fieldColors,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("task_date_input")
+                    onDateSelected = { fecha = it },
+                    label = "Fecha programada",
+                    placeholder = "Selecciona en el calendario",
+                    testTag = "task_date_input"
                 )
                 Text("Categoría", style = MaterialTheme.typography.labelLarge)
                 Row(

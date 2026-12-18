@@ -12,13 +12,28 @@
     <string name="cd_delete_item">Eliminar registro</string>
     <string name="cd_edit_item">Editar registro</string>
     <string name="cd_alerts_button">Abrir centro de alertas sonoras</string>
+    <string name="cd_privacy_button">Ver política de privacidad y seguridad</string>
+    <string name="cd_settings_button">Abrir ajustes, tema, moneda y respaldo</string>
     <string name="cd_fullscreen_toggle">Alternar modo pantalla completa</string>
+    <string name="settings_title">Ajustes de la finca</string>
+    <string name="settings_subtitle">Tema, moneda local, respaldo y reportes</string>
+    <string name="settings_appearance">Apariencia</string>
+    <string name="settings_currency">Moneda de Finanzas</string>
+    <string name="settings_backup_title">Copia de seguridad y exportación</string>
     <string name="cd_splash_art">Ilustración de portada de Finca en Orden con finca organizada al amanecer</string>
     <string name="cd_app_icon">Ícono de Finca en Orden</string>
     <string name="splash_tagline">Cultivos, ganado, insumos y finanzas en orden</string>
     <string name="splash_tap_hint">Toca para entrar</string>
-    <!-- IDs de Google AdMob configurados para Finca en Orden (en modo debug se usa automáticamente el banner de prueba para proteger la cuenta). -->
-    <string name="admob_app_id" translatable="false">ca-app-pub-6116464485857945~8651879463</string>
-    <string name="admob_banner_unit_id" translatable="false">ca-app-pub-6116464485857945/7980640676</string>
-    <string name="admob_banner_test_id" translatable="false">ca-app-pub-3940256099942544/6300978111</string>
+    <string name="privacy_policy_title">Privacidad y Seguridad</string>
+    <string name="privacy_policy_subtitle">Política oficial de Finca en Orden (com.fincaenorden.agro)</string>
+    <string name="privacy_section_local_title">1. Datos de tu finca 100% locales</string>
+    <string name="privacy_section_local_body">Todos los registros de parcelas, cultivos, ganado, tareas, insumos y movimientos financieros se guardan únicamente en la base de datos local de tu dispositivo. No pedimos cuentas, contraseñas ni enviamos tu contabilidad agrícola a servidores propios.</string>
+    <string name="privacy_section_ads_title">2. Sin anuncios ni rastreo externo</string>
+    <string name="privacy_section_ads_body">Finca en Orden funciona 100% sin publicidad y sin conexión obligatoria a internet. No recopila identificadores de publicidad, no rastrea tu ubicación ni comparte información de uso con redes de anuncios o servidores externos.</string>
+    <string name="privacy_section_permissions_title">3. Permisos y público objetivo</string>
+    <string name="privacy_section_permissions_body">El permiso de notificaciones es opcional y se usa solo para recordatorios locales de riego, sanidad animal y stock bajo. Finca en Orden está dirigida a público adulto (mayores de 18 años) y no recopila intencionadamente datos de menores.</string>
+    <string name="privacy_section_contact_title">4. Contacto del desarrollador</string>
+    <string name="privacy_contact_email" translatable="false">gabovampir@gmail.com</string>
+    <string name="privacy_close_button">Entendido</string>
+    <string name="widget_description">Resumen de balance neto, labores pendientes y alertas de stock bajo de tu finca.</string>
 </resources>

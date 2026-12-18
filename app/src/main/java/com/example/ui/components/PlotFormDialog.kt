@@ -68,12 +68,6 @@ private fun cropSuggestionsForType(tipo: String): List<String> = when (tipo) {
     else -> emptyList()
 }
 
-private fun formatDateMillisSpanish(millis: Long): String {
-    val formatter = SimpleDateFormat("dd MMM yyyy", Locale("es", "ES"))
-    formatter.timeZone = TimeZone.getTimeZone("UTC")
-    return formatter.format(Date(millis))
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlotFormDialog(
@@ -88,8 +82,8 @@ fun PlotFormDialog(
     var etapa by remember { mutableStateOf(initialPlot?.etapa ?: "") }
     var humedad by remember { mutableStateOf(initialPlot?.humedadRiego ?: "") }
     var fechaSiembra by remember { mutableStateOf(initialPlot?.fechaSiembra ?: "") }
-    var rendimientoText by remember { mutableStateOf(initialPlot?.rendimientoEstimadoTon?.let { formatDecimal(it) } ?: "") }
     var notas by remember { mutableStateOf(initialPlot?.notas ?: "") }
+    var fotoPath by remember { mutableStateOf(initialPlot?.fotoPath ?: "") }
     var showValidationError by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
 
@@ -212,36 +206,22 @@ fun PlotFormDialog(
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = hectareasText,
-                        onValueChange = {
-                            hectareasText = it
-                            showValidationError = false
-                        },
-                        label = { Text("Hectáreas *") },
-                        placeholder = { Text("Ej. 5.5") },
-                        isError = showValidationError && (hectareasText.replace(",", ".").toDoubleOrNull() ?: 0.0) <= 0.0,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("plot_hectares_input")
-                    )
-                    OutlinedTextField(
-                        value = rendimientoText,
-                        onValueChange = { rendimientoText = it },
-                        label = { Text("Meta (ton)") },
-                        placeholder = { Text("Ej. 24") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("plot_yield_input")
-                    )
-                }
+                OutlinedTextField(
+                    value = hectareasText,
+                    onValueChange = {
+                        hectareasText = it
+                        showValidationError = false
+                    },
+                    label = { Text("Metros cuadrados (m²) *") },
+                    placeholder = { Text("Ej. 500") },
+                    isError = showValidationError && (hectareasText.trim().replace(",", ".").toDoubleOrNull() ?: 0.0) <= 0.0,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("plot_hectares_input")
+                )
 
                 Text("Etapa del cultivo", style = MaterialTheme.typography.labelLarge)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -275,9 +255,16 @@ fun PlotFormDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                PhotoPickerField(
+                    photoPath = fotoPath,
+                    prefix = "plot",
+                    testTag = "plot_photo_picker_button",
+                    onPhotoChanged = { fotoPath = it }
+                )
+
                 if (showValidationError) {
                     Text(
-                        text = "Completa nombre, tipo de cultivo, cultivo, fecha de siembra y hectáreas.",
+                        text = "Completa nombre, tipo de cultivo, cultivo, fecha de siembra y metros cuadrados.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -287,30 +274,30 @@ fun PlotFormDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val parsedHa = hectareasText.replace(",", ".").toDoubleOrNull()
+                    val parsedArea = hectareasText.trim().replace(",", ".").toDoubleOrNull()
                     if (
                         nombre.isBlank() ||
                         tipoCultivo.isBlank() ||
                         cultivo.isBlank() ||
                         fechaSiembra.isBlank() ||
-                        parsedHa == null ||
-                        parsedHa <= 0.0
+                        parsedArea == null ||
+                        parsedArea <= 0.0
                     ) {
                         showValidationError = true
                     } else {
-                        val yieldTon = rendimientoText.replace(",", ".").toDoubleOrNull() ?: 0.0
                         onSave(
                             PlotEntity(
                                 id = initialPlot?.id ?: 0,
                                 nombre = nombre.trim(),
                                 tipoCultivo = tipoCultivo,
                                 cultivo = cultivo.trim(),
-                                hectareas = parsedHa,
+                                hectareas = parsedArea,
                                 etapa = etapa.ifEmpty { "Siembra" },
                                 humedadRiego = humedad.ifEmpty { "Óptima" },
                                 fechaSiembra = fechaSiembra.trim(),
-                                rendimientoEstimadoTon = yieldTon.coerceAtLeast(0.0),
-                                notas = notas.trim()
+                                rendimientoEstimadoTon = 0.0,
+                                notas = notas.trim(),
+                                fotoPath = fotoPath
                             )
                         )
                     }

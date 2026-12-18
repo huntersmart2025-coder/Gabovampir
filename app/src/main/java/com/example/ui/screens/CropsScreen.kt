@@ -23,7 +23,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -47,8 +47,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.PlotEntity
+import com.example.data.local.RecordEventEntity
 import com.example.ui.components.AgroEmptyStateCard
+import com.example.ui.components.AgroSearchField
+import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.LocalPhotoThumbnail
 import com.example.ui.components.PlotFormDialog
+import com.example.ui.components.RecordHistoryDialog
 import com.example.ui.components.SectionBannerCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatDecimal
@@ -58,17 +63,30 @@ private val cropStages = listOf("Todos", "Siembra", "Crecimiento", "Floración",
 @Composable
 fun CropsScreen(
     plots: List<PlotEntity>,
+    events: List<RecordEventEntity>,
     selectedStage: String,
     onStageSelected: (String) -> Unit,
     onSavePlot: (PlotEntity) -> Unit,
     onDeletePlot: (PlotEntity) -> Unit,
+    onAddEvent: (RecordEventEntity) -> Unit,
+    onDeleteEvent: (RecordEventEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var editingPlot by remember { mutableStateOf<PlotEntity?>(null) }
+    var historyPlot by remember { mutableStateOf<PlotEntity?>(null) }
     var showFormDialog by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var plotPendingDelete by remember { mutableStateOf<PlotEntity?>(null) }
 
-    val filteredPlots = remember(plots, selectedStage) {
-        if (selectedStage == "Todos") plots else plots.filter { it.etapa == selectedStage }
+    val filteredPlots = remember(plots, selectedStage, searchQuery) {
+        val byStage = if (selectedStage == "Todos") plots else plots.filter { it.etapa == selectedStage }
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) byStage else byStage.filter {
+            it.nombre.lowercase().contains(q) ||
+                it.cultivo.lowercase().contains(q) ||
+                it.tipoCultivo.lowercase().contains(q) ||
+                it.notas.lowercase().contains(q)
+        }
     }
     val totalHa = remember(plots) { plots.sumOf { it.hectareas } }
 
@@ -84,7 +102,7 @@ fun CropsScreen(
                     imageRes = R.drawable.img_crops_banner,
                     contentDescription = stringResource(R.string.cd_crops_banner),
                     title = "Parcelas y Cultivos",
-                    subtitle = "${plots.size} lotes activos · ${formatDecimal(totalHa)} hectáreas totales",
+                    subtitle = "${plots.size} lotes activos · ${formatDecimal(totalHa)} m² totales",
                     badgeText = "Agrícola",
                     modifier = Modifier.widthIn(max = 760.dp)
                 )
@@ -108,17 +126,41 @@ fun CropsScreen(
                 }
             }
 
+            if (plots.isNotEmpty()) {
+                item {
+                    AgroSearchField(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = "Buscar parcela o cultivo...",
+                        testTag = "crops_search_input",
+                        modifier = Modifier.widthIn(max = 760.dp)
+                    )
+                }
+            }
+
             if (filteredPlots.isEmpty()) {
                 item {
                     AgroEmptyStateCard(
                         icon = Icons.Filled.Eco,
-                        title = if (plots.isEmpty()) "Sin parcelas registradas" else "No hay lotes en etapa \"$selectedStage\"",
-                        description = "Registra tus lotes de cultivo con tipo de cultivo, fecha de siembra, superficie en hectáreas y necesidad de riego.",
-                        actionLabel = "Registrar parcela",
+                        title = when {
+                            plots.isEmpty() -> "Sin parcelas registradas"
+                            searchQuery.isNotBlank() -> "Sin coincidencias para \"$searchQuery\""
+                            else -> "No hay lotes en etapa \"$selectedStage\""
+                        },
+                        description = if (searchQuery.isNotBlank()) {
+                            "Prueba con otro nombre de parcela, cultivo o limpia la búsqueda."
+                        } else {
+                            "Registra tus lotes de cultivo con tipo de cultivo, fecha de siembra, superficie en metros cuadrados y necesidad de riego."
+                        },
+                        actionLabel = if (searchQuery.isNotBlank()) "Limpiar búsqueda" else "Registrar parcela",
                         actionTestTag = "empty_add_plot_button",
                         onActionClick = {
-                            editingPlot = null
-                            showFormDialog = true
+                            if (searchQuery.isNotBlank()) {
+                                searchQuery = ""
+                            } else {
+                                editingPlot = null
+                                showFormDialog = true
+                            }
                         },
                         modifier = Modifier.widthIn(max = 760.dp)
                     )
@@ -131,7 +173,8 @@ fun CropsScreen(
                             editingPlot = plot
                             showFormDialog = true
                         },
-                        onDelete = { onDeletePlot(plot) },
+                        onHistory = { historyPlot = plot },
+                        onDelete = { plotPendingDelete = plot },
                         modifier = Modifier.widthIn(max = 760.dp)
                     )
                 }
@@ -166,12 +209,39 @@ fun CropsScreen(
             }
         )
     }
+
+    plotPendingDelete?.let { plot ->
+        ConfirmDeleteDialog(
+            title = "¿Eliminar parcela?",
+            message = "Se eliminará \"${plot.nombre}\" (${plot.cultivo}) y no se podrá deshacer.",
+            onConfirm = {
+                onDeletePlot(plot)
+                plotPendingDelete = null
+            },
+            onDismiss = { plotPendingDelete = null }
+        )
+    }
+    historyPlot?.let { plot ->
+        val plotEvents = remember(events, plot.id) {
+            events.filter { it.ownerType == "PARCELA" && it.ownerId == plot.id }
+        }
+        RecordHistoryDialog(
+            ownerType = "PARCELA",
+            ownerId = plot.id,
+            ownerTitle = "${plot.nombre} · ${plot.cultivo}",
+            events = plotEvents,
+            onAddEvent = onAddEvent,
+            onDeleteEvent = onDeleteEvent,
+            onDismiss = { historyPlot = null }
+        )
+    }
 }
 
 @Composable
 private fun PlotCard(
     plot: PlotEntity,
     onEdit: () -> Unit,
+    onHistory: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -200,6 +270,10 @@ private fun PlotCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            LocalPhotoThumbnail(
+                photoPath = plot.fotoPath,
+                contentDescription = "Foto de ${plot.nombre}"
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -212,7 +286,7 @@ private fun PlotCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${plot.cultivo} · ${formatDecimal(plot.hectareas)} ha",
+                        text = "${plot.cultivo} · ${formatDecimal(plot.hectareas)} m²",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -223,6 +297,18 @@ private fun PlotCard(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onHistory,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("history_plot_${plot.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.History,
+                            contentDescription = "Historial de la parcela",
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                    }
                     IconButton(
                         onClick = onEdit,
                         modifier = Modifier
@@ -286,37 +372,20 @@ private fun PlotCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.CalendarMonth,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Siembra: ${plot.fechaSiembra}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.WaterDrop,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.tertiary
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Meta: ${formatDecimal(plot.rendimientoEstimadoTon)} ton",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Filled.CalendarMonth,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "Siembra: ${plot.fechaSiembra}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             if (plot.notas.isNotBlank()) {

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material3.AlertDialog
@@ -53,7 +54,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.LivestockEntity
+import com.example.data.local.RecordEventEntity
+import com.example.ui.components.AgroDatePickerField
 import com.example.ui.components.AgroEmptyStateCard
+import com.example.ui.components.AgroSearchField
+import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.LocalPhotoThumbnail
+import com.example.ui.components.PhotoPickerField
+import com.example.ui.components.RecordHistoryDialog
 import com.example.ui.components.SectionBannerCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatDecimal
@@ -63,17 +71,31 @@ private val speciesFilters = listOf("Todas", "Bovino", "Porcino", "Ovino", "Capr
 @Composable
 fun LivestockScreen(
     livestock: List<LivestockEntity>,
+    events: List<RecordEventEntity>,
     selectedSpecies: String,
     onSpeciesSelected: (String) -> Unit,
     onSaveLivestock: (LivestockEntity) -> Unit,
     onDeleteLivestock: (LivestockEntity) -> Unit,
+    onAddEvent: (RecordEventEntity) -> Unit,
+    onDeleteEvent: (RecordEventEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var editingAnimal by remember { mutableStateOf<LivestockEntity?>(null) }
+    var historyAnimal by remember { mutableStateOf<LivestockEntity?>(null) }
     var showFormDialog by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var animalPendingDelete by remember { mutableStateOf<LivestockEntity?>(null) }
 
-    val filteredList = remember(livestock, selectedSpecies) {
-        if (selectedSpecies == "Todas") livestock else livestock.filter { it.especie == selectedSpecies }
+    val filteredList = remember(livestock, selectedSpecies, searchQuery) {
+        val bySpecies = if (selectedSpecies == "Todas") livestock else livestock.filter { it.especie == selectedSpecies }
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) bySpecies else bySpecies.filter {
+            it.nombreOLote.lowercase().contains(q) ||
+                it.areteId.lowercase().contains(q) ||
+                it.raza.lowercase().contains(q) ||
+                it.especie.lowercase().contains(q) ||
+                it.notas.lowercase().contains(q)
+        }
     }
     val totalHeads = remember(livestock) { livestock.sumOf { it.cantidadCabezas } }
     val pendingHealth = remember(livestock) { livestock.count { it.estadoSalud != "Saludable" } }
@@ -114,17 +136,41 @@ fun LivestockScreen(
                 }
             }
 
+            if (livestock.isNotEmpty()) {
+                item {
+                    AgroSearchField(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = "Buscar lote, arete o raza...",
+                        testTag = "livestock_search_input",
+                        modifier = Modifier.widthIn(max = 760.dp)
+                    )
+                }
+            }
+
             if (filteredList.isEmpty()) {
                 item {
                     AgroEmptyStateCard(
                         icon = Icons.Filled.Pets,
-                        title = if (livestock.isEmpty()) "Sin lotes ganaderos" else "Sin registros de $selectedSpecies",
-                        description = "Lleva el control de aretes, lotes, peso promedio, estado sanitario y producción diaria.",
-                        actionLabel = "Registrar ganado",
+                        title = when {
+                            livestock.isEmpty() -> "Sin lotes ganaderos"
+                            searchQuery.isNotBlank() -> "Sin coincidencias para \"$searchQuery\""
+                            else -> "Sin registros de $selectedSpecies"
+                        },
+                        description = if (searchQuery.isNotBlank()) {
+                            "Prueba buscando otro arete, raza o limpia el filtro."
+                        } else {
+                            "Lleva el control de aretes, lotes, peso promedio, estado sanitario y producción diaria."
+                        },
+                        actionLabel = if (searchQuery.isNotBlank()) "Limpiar búsqueda" else "Registrar ganado",
                         actionTestTag = "empty_add_livestock_button",
                         onActionClick = {
-                            editingAnimal = null
-                            showFormDialog = true
+                            if (searchQuery.isNotBlank()) {
+                                searchQuery = ""
+                            } else {
+                                editingAnimal = null
+                                showFormDialog = true
+                            }
                         },
                         modifier = Modifier.widthIn(max = 760.dp)
                     )
@@ -137,7 +183,8 @@ fun LivestockScreen(
                             editingAnimal = item
                             showFormDialog = true
                         },
-                        onDelete = { onDeleteLivestock(item) },
+                        onHistory = { historyAnimal = item },
+                        onDelete = { animalPendingDelete = item },
                         modifier = Modifier.widthIn(max = 760.dp)
                     )
                 }
@@ -172,12 +219,39 @@ fun LivestockScreen(
             }
         )
     }
+
+    animalPendingDelete?.let { animal ->
+        ConfirmDeleteDialog(
+            title = "¿Eliminar registro ganadero?",
+            message = "Se eliminará \"${animal.nombreOLote}\" (Arete ${animal.areteId}).",
+            onConfirm = {
+                onDeleteLivestock(animal)
+                animalPendingDelete = null
+            },
+            onDismiss = { animalPendingDelete = null }
+        )
+    }
+    historyAnimal?.let { animal ->
+        val animalEvents = remember(events, animal.id) {
+            events.filter { it.ownerType == "GANADO" && it.ownerId == animal.id }
+        }
+        RecordHistoryDialog(
+            ownerType = "GANADO",
+            ownerId = animal.id,
+            ownerTitle = "${animal.nombreOLote} (${animal.areteId})",
+            events = animalEvents,
+            onAddEvent = onAddEvent,
+            onDeleteEvent = onDeleteEvent,
+            onDismiss = { historyAnimal = null }
+        )
+    }
 }
 
 @Composable
 private fun LivestockCard(
     animal: LivestockEntity,
     onEdit: () -> Unit,
+    onHistory: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -198,6 +272,10 @@ private fun LivestockCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            LocalPhotoThumbnail(
+                photoPath = animal.fotoPath,
+                contentDescription = "Foto de ${animal.nombreOLote}"
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -216,6 +294,18 @@ private fun LivestockCard(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onHistory,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("history_livestock_${animal.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.History,
+                            contentDescription = "Historial sanitario y de peso",
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                    }
                     IconButton(
                         onClick = onEdit,
                         modifier = Modifier
@@ -329,7 +419,9 @@ private fun LivestockFormDialog(
     var pesoText by remember { mutableStateOf(initialAnimal?.pesoPromedioKg?.let { formatDecimal(it) } ?: "") }
     var estadoSalud by remember { mutableStateOf(initialAnimal?.estadoSalud ?: "") }
     var produccion by remember { mutableStateOf(initialAnimal?.produccionDiaria ?: "") }
+    var ultimaRevision by remember { mutableStateOf(initialAnimal?.ultimaRevision ?: "") }
     var notas by remember { mutableStateOf(initialAnimal?.notas ?: "") }
+    var fotoPath by remember { mutableStateOf(initialAnimal?.fotoPath ?: "") }
     val fieldColors = com.example.ui.components.agroTextFieldColors()
 
     val especies = listOf("Bovino", "Porcino", "Ovino", "Caprino", "Avícola", "Equino")
@@ -438,6 +530,13 @@ private fun LivestockFormDialog(
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
+                AgroDatePickerField(
+                    value = ultimaRevision,
+                    onDateSelected = { ultimaRevision = it },
+                    label = "Última revisión sanitaria",
+                    placeholder = "Selecciona en el calendario",
+                    testTag = "livestock_date_input"
+                )
                 OutlinedTextField(
                     value = notas,
                     onValueChange = { notas = it },
@@ -446,13 +545,19 @@ private fun LivestockFormDialog(
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
+                PhotoPickerField(
+                    photoPath = fotoPath,
+                    prefix = "livestock",
+                    testTag = "livestock_photo_picker_button",
+                    onPhotoChanged = { fotoPath = it }
+                )
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    val heads = cabezasText.toIntOrNull()?.coerceAtLeast(1) ?: 1
-                    val weight = pesoText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                    val heads = cabezasText.trim().toIntOrNull()?.coerceAtLeast(1) ?: 1
+                    val weight = pesoText.trim().replace(",", ".").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
                     if (nombreOLote.isNotBlank()) {
                         onSave(
                             LivestockEntity(
@@ -465,8 +570,9 @@ private fun LivestockFormDialog(
                                 pesoPromedioKg = weight,
                                 estadoSalud = estadoSalud.ifEmpty { "Saludable" },
                                 produccionDiaria = produccion.trim(),
-                                ultimaRevision = "Hoy",
-                                notas = notas.trim()
+                                ultimaRevision = ultimaRevision.trim().ifEmpty { "Hoy" },
+                                notas = notas.trim(),
+                                fotoPath = fotoPath
                             )
                         )
                     }

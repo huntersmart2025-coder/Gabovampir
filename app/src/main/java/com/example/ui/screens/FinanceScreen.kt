@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -33,6 +35,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -45,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -55,8 +59,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.TransactionEntity
+import com.example.ui.components.AgroDatePickerField
 import com.example.ui.components.AgroEmptyStateCard
-import com.example.ui.components.formatCurrency
+import com.example.ui.components.AgroSearchField
+import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.LocalFarmCurrency
+import com.example.ui.components.MonthlyFinanceChartCard
+import com.example.ui.components.formatAppCurrency
+import com.example.ui.components.formatDecimal
 
 private val transactionFilters = listOf("Todos", "Ingreso", "Gasto")
 
@@ -65,11 +75,14 @@ fun FinanceScreen(
     transactions: List<TransactionEntity>,
     selectedType: String,
     onTypeSelected: (String) -> Unit,
-    onAddTransaction: (TransactionEntity) -> Unit,
+    onSaveTransaction: (TransactionEntity) -> Unit,
     onDeleteTransaction: (TransactionEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showFormDialog by remember { mutableStateOf(false) }
+    var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+    var txPendingDelete by remember { mutableStateOf<TransactionEntity?>(null) }
 
     val totalIngresos = remember(transactions) {
         transactions.filter { it.tipo == "Ingreso" }.sumOf { it.monto }
@@ -79,8 +92,30 @@ fun FinanceScreen(
     }
     val balance = totalIngresos - totalGastos
 
-    val filtered = remember(transactions, selectedType) {
-        if (selectedType == "Todos") transactions else transactions.filter { it.tipo == selectedType }
+    val categoryBreakdown = remember(transactions, selectedType) {
+        val base = if (selectedType == "Todos") transactions else transactions.filter { it.tipo == selectedType }
+        base.groupBy { "${it.tipo}|${it.categoria}" }
+            .map { (key, list) ->
+                val parts = key.split("|", limit = 2)
+                CategoryTotal(
+                    tipo = parts[0],
+                    categoria = parts.getOrElse(1) { "Otros" },
+                    total = list.sumOf { it.monto }
+                )
+            }
+            .sortedByDescending { it.total }
+            .take(5)
+    }
+
+    val filtered = remember(transactions, selectedType, searchQuery) {
+        val byType = if (selectedType == "Todos") transactions else transactions.filter { it.tipo == selectedType }
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) byType else byType.filter {
+            it.concepto.lowercase().contains(q) ||
+                it.categoria.lowercase().contains(q) ||
+                it.fecha.lowercase().contains(q) ||
+                it.notas.lowercase().contains(q)
+        }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -97,6 +132,24 @@ fun FinanceScreen(
                     balance = balance,
                     modifier = Modifier.widthIn(max = 760.dp)
                 )
+            }
+
+            if (transactions.isNotEmpty()) {
+                item {
+                    MonthlyFinanceChartCard(
+                        transactions = transactions,
+                        modifier = Modifier.widthIn(max = 760.dp)
+                    )
+                }
+            }
+
+            if (categoryBreakdown.isNotEmpty()) {
+                item {
+                    CategoryBreakdownCard(
+                        items = categoryBreakdown,
+                        modifier = Modifier.widthIn(max = 760.dp)
+                    )
+                }
             }
 
             item {
@@ -125,15 +178,42 @@ fun FinanceScreen(
                 }
             }
 
+            if (transactions.isNotEmpty()) {
+                item {
+                    AgroSearchField(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = "Buscar concepto, categoría o fecha...",
+                        testTag = "finance_search_input",
+                        modifier = Modifier.widthIn(max = 760.dp)
+                    )
+                }
+            }
+
             if (filtered.isEmpty()) {
                 item {
                     AgroEmptyStateCard(
                         icon = Icons.Filled.AccountBalanceWallet,
-                        title = "Sin movimientos registrados",
-                        description = "Registra ventas de cosecha, leche, ganado y gastos de insumos, jornales o maquinaria.",
-                        actionLabel = "Registrar movimiento",
+                        title = when {
+                            transactions.isEmpty() -> "Sin movimientos registrados"
+                            searchQuery.isNotBlank() -> "Sin coincidencias para \"$searchQuery\""
+                            else -> "Sin movimientos de tipo $selectedType"
+                        },
+                        description = if (searchQuery.isNotBlank()) {
+                            "Prueba buscando otro concepto o limpia el filtro."
+                        } else {
+                            "Registra ventas de cosecha, leche, ganado y gastos de insumos, jornales o maquinaria."
+                        },
+                        actionLabel = if (searchQuery.isNotBlank()) "Limpiar búsqueda" else "Registrar movimiento",
                         actionTestTag = "empty_add_transaction_button",
-                        onActionClick = { showAddDialog = true },
+                        onActionClick = {
+                            if (searchQuery.isNotBlank()) {
+                                searchQuery = ""
+                            } else {
+                                editingTransaction = null
+                                showFormDialog = true
+                            }
+                        },
                         modifier = Modifier.widthIn(max = 760.dp)
                     )
                 }
@@ -141,7 +221,11 @@ fun FinanceScreen(
                 items(filtered, key = { it.id }) { item ->
                     TransactionRowCard(
                         transaction = item,
-                        onDelete = { onDeleteTransaction(item) },
+                        onEdit = {
+                            editingTransaction = item
+                            showFormDialog = true
+                        },
+                        onDelete = { txPendingDelete = item },
                         modifier = Modifier.widthIn(max = 760.dp)
                     )
                 }
@@ -151,7 +235,10 @@ fun FinanceScreen(
         }
 
         FloatingActionButton(
-            onClick = { showAddDialog = true },
+            onClick = {
+                editingTransaction = null
+                showFormDialog = true
+            },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(16.dp)
@@ -163,14 +250,92 @@ fun FinanceScreen(
         }
     }
 
-    if (showAddDialog) {
-        AddTransactionDialog(
-            onDismiss = { showAddDialog = false },
+    if (showFormDialog) {
+        TransactionFormDialog(
+            initialTransaction = editingTransaction,
+            onDismiss = { showFormDialog = false },
             onSave = { tx ->
-                onAddTransaction(tx)
-                showAddDialog = false
+                onSaveTransaction(tx)
+                showFormDialog = false
             }
         )
+    }
+
+    txPendingDelete?.let { tx ->
+        ConfirmDeleteDialog(
+            title = "¿Eliminar movimiento?",
+            message = "Se eliminará \"${tx.concepto}\" (${tx.tipo}).",
+            onConfirm = {
+                onDeleteTransaction(tx)
+                txPendingDelete = null
+            },
+            onDismiss = { txPendingDelete = null }
+        )
+    }
+}
+
+private data class CategoryTotal(
+    val tipo: String,
+    val categoria: String,
+    val total: Double
+)
+
+@Composable
+private fun CategoryBreakdownCard(
+    items: List<CategoryTotal>,
+    modifier: Modifier = Modifier
+) {
+    val maxTotal = (items.maxOfOrNull { it.total } ?: 1.0).coerceAtLeast(1.0)
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Desglose por categoría",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            items.forEach { entry ->
+                val isIncome = entry.tipo == "Ingreso"
+                val ratio = (entry.total / maxTotal).toFloat().coerceIn(0.05f, 1f)
+                val barColor = if (isIncome) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${entry.categoria} · ${entry.tipo}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = (if (isIncome) "+" else "-") + formatAppCurrency(entry.total),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = barColor
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { ratio },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(MaterialTheme.shapes.small),
+                        color = barColor,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -186,6 +351,7 @@ private fun FinanceSummaryCard(
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
     val totalFlow = (ingresos + gastos).coerceAtLeast(1.0)
     val incomeRatio = (ingresos / totalFlow).toFloat().coerceIn(0f, 1f)
+    val currency = LocalFarmCurrency.current
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -199,13 +365,25 @@ private fun FinanceSummaryCard(
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Balance Agropecuario",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = currency.code,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
             Text(
-                text = "Balance Agropecuario",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = formatCurrency(balance),
+                text = formatAppCurrency(balance),
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
                 color = if (balance >= 0) incomeColor else expenseColor
@@ -255,7 +433,7 @@ private fun FinanceSummaryCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = formatCurrency(ingresos),
+                        text = formatAppCurrency(ingresos),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = incomeColor
@@ -268,7 +446,7 @@ private fun FinanceSummaryCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = formatCurrency(gastos),
+                        text = formatAppCurrency(gastos),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = expenseColor
@@ -282,6 +460,7 @@ private fun FinanceSummaryCard(
 @Composable
 private fun TransactionRowCard(
     transaction: TransactionEntity,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -290,6 +469,7 @@ private fun TransactionRowCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
+            .clickable(onClick = onEdit)
             .testTag("transaction_card_${transaction.id}"),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -301,7 +481,7 @@ private fun TransactionRowCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                modifier = Modifier.size(42.dp),
+                modifier = Modifier.size(40.dp),
                 shape = MaterialTheme.shapes.small,
                 color = if (isIncome) {
                     MaterialTheme.colorScheme.primaryContainer
@@ -342,14 +522,25 @@ private fun TransactionRowCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            }
-
-            Column(horizontalAlignment = Alignment.End) {
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = (if (isIncome) "+" else "-") + formatCurrency(transaction.monto),
-                    style = MaterialTheme.typography.titleMedium,
+                    text = (if (isIncome) "+" else "-") + formatAppCurrency(transaction.monto),
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = if (isIncome) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                )
+            }
+
+            IconButton(
+                onClick = onEdit,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("edit_transaction_${transaction.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Edit,
+                    contentDescription = stringResource(R.string.cd_edit_item),
+                    tint = MaterialTheme.colorScheme.primary
                 )
             }
 
@@ -370,17 +561,19 @@ private fun TransactionRowCard(
 }
 
 @Composable
-private fun AddTransactionDialog(
+private fun TransactionFormDialog(
+    initialTransaction: TransactionEntity?,
     onDismiss: () -> Unit,
     onSave: (TransactionEntity) -> Unit
 ) {
-    var concepto by remember { mutableStateOf("") }
-    var tipo by remember { mutableStateOf("Ingreso") }
-    var categoria by remember { mutableStateOf("") }
-    var montoText by remember { mutableStateOf("") }
-    var fecha by remember { mutableStateOf("") }
-    var notas by remember { mutableStateOf("") }
+    var concepto by remember { mutableStateOf(initialTransaction?.concepto ?: "") }
+    var tipo by remember { mutableStateOf(initialTransaction?.tipo ?: "Ingreso") }
+    var categoria by remember { mutableStateOf(initialTransaction?.categoria ?: "") }
+    var montoText by remember { mutableStateOf(initialTransaction?.monto?.let { formatDecimal(it) } ?: "") }
+    var fecha by remember { mutableStateOf(initialTransaction?.fecha ?: "") }
+    var notas by remember { mutableStateOf(initialTransaction?.notas ?: "") }
     val fieldColors = com.example.ui.components.agroTextFieldColors()
+    val currency = LocalFarmCurrency.current
 
     val categoriasIngreso = listOf("Cosecha", "Ganado/Leche", "Otros")
     val categoriasGasto = listOf("Insumos", "Mano de Obra", "Maquinaria", "Sanidad")
@@ -389,7 +582,12 @@ private fun AddTransactionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Registrar movimiento", style = MaterialTheme.typography.titleLarge) },
+        title = {
+            Text(
+                text = if (initialTransaction == null) "Registrar movimiento" else "Editar movimiento",
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -429,29 +627,25 @@ private fun AddTransactionDialog(
                         .fillMaxWidth()
                         .testTag("tx_concept_input")
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = montoText,
-                        onValueChange = { montoText = it },
-                        label = { Text("Monto ($) *") },
-                        placeholder = { Text("Ej. 1500") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("tx_amount_input")
-                    )
-                    OutlinedTextField(
-                        value = fecha,
-                        onValueChange = { fecha = it },
-                        label = { Text("Fecha") },
-                        placeholder = { Text("Ej. 25 nov 2026") },
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                OutlinedTextField(
+                    value = montoText,
+                    onValueChange = { montoText = it },
+                    label = { Text("Monto (${currency.symbol}) *") },
+                    placeholder = { Text("Ej. 1500") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tx_amount_input")
+                )
+                AgroDatePickerField(
+                    value = fecha,
+                    onDateSelected = { fecha = it },
+                    label = "Fecha del movimiento",
+                    placeholder = "Selecciona en el calendario",
+                    testTag = "tx_date_input"
+                )
                 Text("Categoría", style = MaterialTheme.typography.labelLarge)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -494,21 +688,23 @@ private fun AddTransactionDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val amount = montoText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                    val amount = montoText.trim().replace(",", ".").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
                     if (concepto.isNotBlank() && amount > 0.0) {
                         onSave(
                             TransactionEntity(
+                                id = initialTransaction?.id ?: 0,
                                 concepto = concepto.trim(),
                                 tipo = tipo,
                                 categoria = categoria.ifEmpty { categoriasActuales.first() },
                                 monto = amount,
                                 fecha = fecha.trim().ifEmpty { "Sin fecha" },
-                                notas = notas.trim()
+                                notas = notas.trim(),
+                                creadoEn = initialTransaction?.creadoEn ?: System.currentTimeMillis()
                             )
                         )
                     }
                 },
-                enabled = concepto.isNotBlank() && (montoText.toDoubleOrNull() ?: 0.0) > 0.0,
+                enabled = concepto.isNotBlank() && (montoText.trim().replace(",", ".").toDoubleOrNull() ?: 0.0) > 0.0,
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("save_tx_button")

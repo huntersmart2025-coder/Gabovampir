@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Warehouse
@@ -55,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.SupplyEntity
 import com.example.ui.components.AgroEmptyStateCard
+import com.example.ui.components.AgroSearchField
+import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatDecimal
 
@@ -70,10 +74,19 @@ fun InventoryScreen(
     onDeleteSupply: (SupplyEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showAddDialog by remember { mutableStateOf(false) }
+    var showFormDialog by remember { mutableStateOf(false) }
+    var editingSupply by remember { mutableStateOf<SupplyEntity?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+    var supplyPendingDelete by remember { mutableStateOf<SupplyEntity?>(null) }
 
-    val filteredSupplies = remember(supplies, selectedCategory) {
-        if (selectedCategory == "Todos") supplies else supplies.filter { it.categoria == selectedCategory }
+    val filteredSupplies = remember(supplies, selectedCategory, searchQuery) {
+        val byCategory = if (selectedCategory == "Todos") supplies else supplies.filter { it.categoria == selectedCategory }
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) byCategory else byCategory.filter {
+            it.nombre.lowercase().contains(q) ||
+                it.categoria.lowercase().contains(q) ||
+                it.ubicacion.lowercase().contains(q)
+        }
     }
     val lowStockCount = remember(supplies) { supplies.count { it.cantidad <= it.stockMinimo } }
 
@@ -144,15 +157,42 @@ fun InventoryScreen(
                 }
             }
 
+            if (supplies.isNotEmpty()) {
+                item {
+                    AgroSearchField(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = "Buscar insumo o ubicación...",
+                        testTag = "supplies_search_input",
+                        modifier = Modifier.widthIn(max = 760.dp)
+                    )
+                }
+            }
+
             if (filteredSupplies.isEmpty()) {
                 item {
                     AgroEmptyStateCard(
                         icon = Icons.Filled.Inventory2,
-                        title = "Bodega sin registros",
-                        description = "Controla semillas, fertilizantes, alimento balanceado, medicamentos veterinarios y combustible.",
-                        actionLabel = "Agregar insumo",
+                        title = when {
+                            supplies.isEmpty() -> "Bodega sin registros"
+                            searchQuery.isNotBlank() -> "Sin coincidencias para \"$searchQuery\""
+                            else -> "Sin insumos en \"$selectedCategory\""
+                        },
+                        description = if (searchQuery.isNotBlank()) {
+                            "Prueba con otro nombre o limpia la búsqueda."
+                        } else {
+                            "Controla semillas, fertilizantes, alimento balanceado, medicamentos veterinarios y combustible."
+                        },
+                        actionLabel = if (searchQuery.isNotBlank()) "Limpiar búsqueda" else "Agregar insumo",
                         actionTestTag = "empty_add_supply_button",
-                        onActionClick = { showAddDialog = true },
+                        onActionClick = {
+                            if (searchQuery.isNotBlank()) {
+                                searchQuery = ""
+                            } else {
+                                editingSupply = null
+                                showFormDialog = true
+                            }
+                        },
                         modifier = Modifier.widthIn(max = 760.dp)
                     )
                 }
@@ -162,7 +202,11 @@ fun InventoryScreen(
                         supply = supply,
                         onDecrease = { onAdjustStock(supply, -1.0) },
                         onIncrease = { onAdjustStock(supply, 1.0) },
-                        onDelete = { onDeleteSupply(supply) },
+                        onEdit = {
+                            editingSupply = supply
+                            showFormDialog = true
+                        },
+                        onDelete = { supplyPendingDelete = supply },
                         modifier = Modifier.widthIn(max = 760.dp)
                     )
                 }
@@ -172,7 +216,10 @@ fun InventoryScreen(
         }
 
         FloatingActionButton(
-            onClick = { showAddDialog = true },
+            onClick = {
+                editingSupply = null
+                showFormDialog = true
+            },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(16.dp)
@@ -184,13 +231,26 @@ fun InventoryScreen(
         }
     }
 
-    if (showAddDialog) {
-        AddSupplyDialog(
-            onDismiss = { showAddDialog = false },
+    if (showFormDialog) {
+        SupplyFormDialog(
+            initialSupply = editingSupply,
+            onDismiss = { showFormDialog = false },
             onSave = { supply ->
                 onSaveSupply(supply)
-                showAddDialog = false
+                showFormDialog = false
             }
+        )
+    }
+
+    supplyPendingDelete?.let { supply ->
+        ConfirmDeleteDialog(
+            title = "¿Eliminar insumo?",
+            message = "Se eliminará \"${supply.nombre}\" de tu bodega.",
+            onConfirm = {
+                onDeleteSupply(supply)
+                supplyPendingDelete = null
+            },
+            onDismiss = { supplyPendingDelete = null }
         )
     }
 }
@@ -200,6 +260,7 @@ private fun SupplyCard(
     supply: SupplyEntity,
     onDecrease: () -> Unit,
     onIncrease: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -211,6 +272,7 @@ private fun SupplyCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
+            .clickable(onClick = onEdit)
             .testTag("supply_card_${supply.id}"),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -239,17 +301,31 @@ private fun SupplyCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("delete_supply_${supply.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.DeleteOutline,
-                        contentDescription = stringResource(R.string.cd_delete_item),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("edit_supply_${supply.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = stringResource(R.string.cd_edit_item),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("delete_supply_${supply.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DeleteOutline,
+                            contentDescription = stringResource(R.string.cd_delete_item),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
@@ -317,23 +393,29 @@ private fun SupplyCard(
 }
 
 @Composable
-private fun AddSupplyDialog(
+private fun SupplyFormDialog(
+    initialSupply: SupplyEntity?,
     onDismiss: () -> Unit,
     onSave: (SupplyEntity) -> Unit
 ) {
-    var nombre by remember { mutableStateOf("") }
-    var categoria by remember { mutableStateOf("") }
-    var cantidadText by remember { mutableStateOf("") }
-    var unidad by remember { mutableStateOf("") }
-    var minimoText by remember { mutableStateOf("") }
-    var ubicacion by remember { mutableStateOf("") }
+    var nombre by remember { mutableStateOf(initialSupply?.nombre ?: "") }
+    var categoria by remember { mutableStateOf(initialSupply?.categoria ?: "") }
+    var cantidadText by remember { mutableStateOf(initialSupply?.cantidad?.let { formatDecimal(it) } ?: "") }
+    var unidad by remember { mutableStateOf(initialSupply?.unidad ?: "") }
+    var minimoText by remember { mutableStateOf(initialSupply?.stockMinimo?.let { formatDecimal(it) } ?: "") }
+    var ubicacion by remember { mutableStateOf(initialSupply?.ubicacion ?: "") }
     val fieldColors = com.example.ui.components.agroTextFieldColors()
 
     val categorias = listOf("Semillas", "Fertilizantes", "Alimento", "Medicamentos", "Combustible")
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Registrar insumo", style = MaterialTheme.typography.titleLarge) },
+        title = {
+            Text(
+                text = if (initialSupply == null) "Registrar insumo" else "Editar insumo",
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -409,11 +491,12 @@ private fun AddSupplyDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val qty = cantidadText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
-                    val min = minimoText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 1.0
+                    val qty = cantidadText.trim().replace(",", ".").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                    val min = minimoText.trim().replace(",", ".").toDoubleOrNull()?.coerceAtLeast(0.0) ?: 1.0
                     if (nombre.isNotBlank()) {
                         onSave(
                             SupplyEntity(
+                                id = initialSupply?.id ?: 0,
                                 nombre = nombre.trim(),
                                 categoria = categoria.ifEmpty { "Semillas" },
                                 cantidad = qty,

@@ -13,9 +13,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LivestockEntity::class,
         FarmTaskEntity::class,
         SupplyEntity::class,
-        TransactionEntity::class
+        TransactionEntity::class,
+        RecordEventEntity::class,
+        FarmContactEntity::class,
+        FarmReminderEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AgroDatabase : RoomDatabase() {
@@ -33,6 +36,53 @@ abstract class AgroDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE parcelas ADD COLUMN fotoPath TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE ganado ADD COLUMN fotoPath TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `bitacora_eventos` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `ownerType` TEXT NOT NULL,
+                        `ownerId` INTEGER NOT NULL,
+                        `titulo` TEXT NOT NULL,
+                        `detalle` TEXT NOT NULL,
+                        `fecha` TEXT NOT NULL,
+                        `creadoEn` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `contactos` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `nombre` TEXT NOT NULL,
+                        `rol` TEXT NOT NULL,
+                        `telefono` TEXT NOT NULL,
+                        `saldoPendiente` REAL NOT NULL,
+                        `nota` TEXT NOT NULL,
+                        `actualizadoEn` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `recordatorios` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `titulo` TEXT NOT NULL,
+                        `categoria` TEXT NOT NULL,
+                        `fechaMs` INTEGER NOT NULL,
+                        `fechaTexto` TEXT NOT NULL,
+                        `repetirDias` INTEGER NOT NULL,
+                        `activo` INTEGER NOT NULL,
+                        `creadoEn` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AgroDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -40,7 +90,7 @@ abstract class AgroDatabase : RoomDatabase() {
                     AgroDatabase::class.java,
                     "agrogestion_db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                 INSTANCE = instance
                 instance

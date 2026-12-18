@@ -1,9 +1,12 @@
 package com.example.data.repository
 
 import com.example.data.local.AgroDao
+import com.example.data.local.FarmContactEntity
+import com.example.data.local.FarmReminderEntity
 import com.example.data.local.FarmTaskEntity
 import com.example.data.local.LivestockEntity
 import com.example.data.local.PlotEntity
+import com.example.data.local.RecordEventEntity
 import com.example.data.local.SupplyEntity
 import com.example.data.local.TransactionEntity
 import kotlinx.coroutines.flow.Flow
@@ -14,18 +17,27 @@ class AgroRepository(private val dao: AgroDao) {
     val tasks: Flow<List<FarmTaskEntity>> = dao.observeTasks()
     val supplies: Flow<List<SupplyEntity>> = dao.observeSupplies()
     val transactions: Flow<List<TransactionEntity>> = dao.observeTransactions()
+    val events: Flow<List<RecordEventEntity>> = dao.observeAllEvents()
+    val contacts: Flow<List<FarmContactEntity>> = dao.observeContacts()
+    val reminders: Flow<List<FarmReminderEntity>> = dao.observeReminders()
 
     suspend fun savePlot(plot: PlotEntity) {
         if (plot.id == 0) dao.insertPlot(plot) else dao.updatePlot(plot)
     }
 
-    suspend fun deletePlot(plot: PlotEntity) = dao.deletePlot(plot)
+    suspend fun deletePlot(plot: PlotEntity) {
+        dao.deleteEventsForOwner("PARCELA", plot.id)
+        dao.deletePlot(plot)
+    }
 
     suspend fun saveLivestock(animal: LivestockEntity) {
         if (animal.id == 0) dao.insertLivestock(animal) else dao.updateLivestock(animal)
     }
 
-    suspend fun deleteLivestock(animal: LivestockEntity) = dao.deleteLivestock(animal)
+    suspend fun deleteLivestock(animal: LivestockEntity) {
+        dao.deleteEventsForOwner("GANADO", animal.id)
+        dao.deleteLivestock(animal)
+    }
 
     suspend fun saveTask(task: FarmTaskEntity) {
         if (task.id == 0) dao.insertTask(task) else dao.updateTask(task)
@@ -51,7 +63,45 @@ class AgroRepository(private val dao: AgroDao) {
 
     suspend fun addTransaction(transaction: TransactionEntity) = dao.insertTransaction(transaction)
 
+    suspend fun saveTransaction(transaction: TransactionEntity) {
+        if (transaction.id == 0) dao.insertTransaction(transaction) else dao.updateTransaction(transaction)
+    }
+
     suspend fun deleteTransaction(transaction: TransactionEntity) = dao.deleteTransaction(transaction)
+
+    suspend fun addRecordEvent(event: RecordEventEntity) = dao.insertEvent(event)
+
+    suspend fun deleteRecordEvent(event: RecordEventEntity) = dao.deleteEvent(event)
+
+    suspend fun saveContact(contact: FarmContactEntity) {
+        if (contact.id == 0) dao.insertContact(contact) else dao.updateContact(contact)
+    }
+
+    suspend fun deleteContact(contact: FarmContactEntity) = dao.deleteContact(contact)
+
+    suspend fun saveReminder(reminder: FarmReminderEntity): Long {
+        return if (reminder.id == 0) {
+            dao.insertReminder(reminder)
+        } else {
+            dao.updateReminder(reminder)
+            reminder.id.toLong()
+        }
+    }
+
+    suspend fun deleteReminder(reminder: FarmReminderEntity) = dao.deleteReminder(reminder)
+
+    suspend fun getReminderById(id: Int): FarmReminderEntity? = dao.getReminderById(id)
+
+    suspend fun restoreAllData(
+        plots: List<PlotEntity>,
+        livestock: List<LivestockEntity>,
+        tasks: List<FarmTaskEntity>,
+        supplies: List<SupplyEntity>,
+        transactions: List<TransactionEntity>,
+        events: List<RecordEventEntity> = emptyList(),
+        contacts: List<FarmContactEntity> = emptyList(),
+        reminders: List<FarmReminderEntity> = emptyList()
+    ) = dao.replaceAllData(plots, livestock, tasks, supplies, transactions, events, contacts, reminders)
 
     suspend fun loadDemoFarmData() {
         val demoPlots = listOf(
