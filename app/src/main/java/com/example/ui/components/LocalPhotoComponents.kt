@@ -227,7 +227,7 @@ fun PhotoPickerField(
                     )
                 }
                 Text(
-                    text = "Foto guardada solo en la app",
+                    text = "Foto adjunta (app y Galería)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)

@@ -1,17 +1,22 @@
 package com.example.data.media
 
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import java.io.File
 import java.io.FileOutputStream
 
 object FarmPhotoStorage {
     private const val PHOTOS_DIR = "farm_photos"
     private const val CAMERA_TEMP_DIR = "camera_temp"
+    private const val GALLERY_ALBUM = "Finca en Orden"
     private const val MAX_DIMENSION_PX = 960
 
     fun createTempCameraFile(context: Context, prefix: String): File {
@@ -19,9 +24,14 @@ object FarmPhotoStorage {
         return File(cacheDir, "${prefix}_tmp_${System.currentTimeMillis()}.jpg")
     }
 
-    fun saveCapturedFile(context: Context, tempFile: File, prefix: String): String? {
+    fun saveCapturedFile(
+        context: Context,
+        tempFile: File,
+        prefix: String,
+        saveToGallery: Boolean = true
+    ): String? {
         if (!tempFile.exists() || tempFile.length() == 0L) return null
-        return processFileToPrivateStorage(context, tempFile, prefix).also {
+        return processFileToPrivateStorage(context, tempFile, prefix, saveToGallery).also {
             runCatching { tempFile.delete() }
         }
     }
@@ -34,7 +44,8 @@ object FarmPhotoStorage {
                 true
             } ?: false
             if (!copied) return null
-            processFileToPrivateStorage(context, tempFile, prefix)
+            // Already exists in Gallery, so save only the app copy
+            processFileToPrivateStorage(context, tempFile, prefix, saveToGallery = false)
         } catch (_: Exception) {
             null
         } finally {
@@ -42,7 +53,12 @@ object FarmPhotoStorage {
         }
     }
 
-    private fun processFileToPrivateStorage(context: Context, sourceFile: File, prefix: String): String? {
+    private fun processFileToPrivateStorage(
+        context: Context,
+        sourceFile: File,
+        prefix: String,
+        saveToGallery: Boolean
+    ): String? {
         return runCatching {
             val rotationDegrees = readExifRotation(sourceFile.absolutePath)
 
@@ -83,14 +99,45 @@ object FarmPhotoStorage {
                 rotatedBitmap
             }
 
+            val timestamp = System.currentTimeMillis()
+            val fileName = "${prefix}_${timestamp}.jpg"
             val dir = File(context.filesDir, PHOTOS_DIR).apply { if (!exists()) mkdirs() }
-            val destFile = File(dir, "${prefix}_${System.currentTimeMillis()}.jpg")
+            val destFile = File(dir, fileName)
             FileOutputStream(destFile).use { out ->
-                finalBitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                finalBitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
             }
+
+            if (saveToGallery) {
+                saveBitmapToGallery(context, finalBitmap, fileName)
+            }
+
             finalBitmap.recycle()
             destFile.absolutePath
         }.getOrNull()
+    }
+
+    private fun saveBitmapToGallery(context: Context, bitmap: Bitmap, fileName: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        runCatching {
+            val resolver = context.contentResolver
+            val contentValues = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    "${Environment.DIRECTORY_PICTURES}/$GALLERY_ALBUM"
+                )
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val imageUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+                ?: return
+            resolver.openOutputStream(imageUri)?.use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            }
+            contentValues.clear()
+            contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(imageUri, contentValues, null, null)
+        }
     }
 
     private fun readExifRotation(path: String): Float {
