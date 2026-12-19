@@ -28,8 +28,8 @@
     <string name="privacy_policy_subtitle">Política oficial de Finca en Orden (com.fincaenorden.agro)</string>
     <string name="privacy_section_local_title">1. Datos de tu finca 100% locales</string>
     <string name="privacy_section_local_body">Todos los registros de parcelas, cultivos, ganado, tareas, insumos y movimientos financieros se guardan únicamente en la base de datos local de tu dispositivo. No pedimos cuentas, contraseñas ni enviamos tu contabilidad agrícola a servidores propios.</string>
-    <string name="privacy_section_ads_title">2. Sin anuncios ni rastreo externo</string>
-    <string name="privacy_section_ads_body">Finca en Orden funciona 100% sin publicidad y sin conexión obligatoria a internet. No recopila identificadores de publicidad, no rastrea tu ubicación ni comparte información de uso con redes de anuncios o servidores externos.</string>
+    <string name="privacy_section_usage_title">2. Funcionamiento y privacidad</string>
+    <string name="privacy_section_usage_body">Finca en Orden funciona sin conexión obligatoria a internet y no rastrea tu ubicación ni comparte tu contabilidad agrícola con servidores propios. Cualquier integración de servicios de terceros en futuras actualizaciones se reflejará oportunamente en esta política.</string>
     <string name="privacy_section_permissions_title">3. Permisos y público objetivo</string>
     <string name="privacy_section_permissions_body">El permiso de notificaciones es opcional y se usa solo para recordatorios locales de riego, sanidad animal y stock bajo. Finca en Orden está dirigida a público adulto (mayores de 18 años) y no recopila intencionadamente datos de menores.</string>
     <string name="privacy_section_contact_title">4. Contacto del desarrollador</string>

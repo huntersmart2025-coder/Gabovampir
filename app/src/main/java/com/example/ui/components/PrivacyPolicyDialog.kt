@@ -70,8 +70,8 @@ fun PrivacyPolicyDialog(
                     body = stringResource(R.string.privacy_section_local_body)
                 )
                 PolicySectionCard(
-                    title = stringResource(R.string.privacy_section_ads_title),
-                    body = stringResource(R.string.privacy_section_ads_body)
+                    title = stringResource(R.string.privacy_section_usage_title),
+                    body = stringResource(R.string.privacy_section_usage_body)
                 )
                 PolicySectionCard(
                     title = stringResource(R.string.privacy_section_permissions_title),
