@@ -16,3 +16,8 @@
 local.properties
 .env
 debug.keystore
+/.aistudio/
+/public/assets/aistudio/
+/.build-outputs/
+*.jks
+my-upload-key.jks
